@@ -1,8 +1,8 @@
 import { useState, FormEvent } from 'react';
 
 interface LoginRegisterViewProps {
-  onLogin: (username: string, passwordHash: string) => Promise<{ success: boolean; error?: string }>;
-  onRegister: (username: string, passwordHash: string, stableName: string) => Promise<{ success: boolean; error?: string }>;
+  onLogin: (username: string, passwordHash: string) => { success: boolean; error?: string };
+  onRegister: (username: string, passwordHash: string, stableName: string) => { success: boolean; error?: string };
 }
 
 export function LoginRegisterView({ onLogin, onRegister }: LoginRegisterViewProps) {
@@ -13,7 +13,7 @@ export function LoginRegisterView({ onLogin, onRegister }: LoginRegisterViewProp
   const [error, setError] = useState<string | null>(null);
 
   // Form submit handler
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -40,12 +40,12 @@ export function LoginRegisterView({ onLogin, onRegister }: LoginRegisterViewProp
         return;
       }
 
-      const res = await onRegister(username.trim(), password.trim(), stableName.trim());
+      const res = onRegister(username.trim(), password.trim(), stableName.trim());
       if (!res.success) {
         setError(res.error || 'Registration failed.');
       }
     } else {
-      const res = await onLogin(username.trim(), password.trim());
+      const res = onLogin(username.trim(), password.trim());
       if (!res.success) {
         setError(res.error || 'Login failed. Please double check your credentials.');
       }

@@ -36,8 +36,8 @@ export interface LeagueStore {
   resetAllData: () => void;
 
   // Auth Actions
-  login: (username: string, passwordHash: string) => Promise<{ success: boolean; error?: string }>;
-  register: (username: string, passwordHash: string, stableName: string) => Promise<{ success: boolean; error?: string }>;
+  login: (username: string, passwordHash: string) => { success: boolean; error?: string };
+  register: (username: string, passwordHash: string, stableName: string) => { success: boolean; error?: string };
   logout: () => void;
 }
 
@@ -74,19 +74,15 @@ export function useLeagueStore(): LeagueStore {
     speedMs: 250,
   });
 
-  // Load from Server on mount
+  // Load from localStorage on mount
   useEffect(() => {
-    const activeUser = localStorage.getItem('wfl_active_user');
-    if (!activeUser) return;
-    
-    let isMounted = true;
-    
-    async function loadStateFromServer() {
-      try {
-        const response = await fetch(`/api/load-state?username=${encodeURIComponent(activeUser)}`);
-        const result = await response.json();
-        if (isMounted && result.success && result.profile) {
-          const profile = result.profile;
+    try {
+      const activeUser = localStorage.getItem('wfl_active_user');
+      const usersStr = localStorage.getItem('wfl_users');
+      if (activeUser && usersStr) {
+        const users = JSON.parse(usersStr);
+        const profile = users[activeUser];
+        if (profile) {
           setIsLoggedIn(true);
           setCurrentUser(activeUser);
           setWrestlers(profile.wrestlers || INITIAL_WRESTLERS);
@@ -110,77 +106,34 @@ export function useLeagueStore(): LeagueStore {
           });
           setLastSimulatedMatch(profile.lastSimulatedMatch || null);
         }
-      } catch (e) {
-        console.error('Failed to load WFL state from server:', e);
       }
+    } catch (e) {
+      console.error('Failed to load WFL save data:', e);
     }
-    
-    loadStateFromServer();
-    return () => {
-      isMounted = false;
-    };
   }, []);
 
-  // Save to Server when state changes
+  // Save to localStorage when state changes for the current logged-in user
   useEffect(() => {
     if (!currentUser) return;
-
-    let isMounted = true;
-
-    async function saveStateToServer() {
-      try {
-        await fetch('/api/save-state', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            username: currentUser,
-            state: {
-              wrestlers,
-              stable,
-              leaderboard,
-              news,
-              currentWeek,
-              careerSim,
-              lastSimulatedMatch
-            }
-          })
-        });
-      } catch (e) {
-        console.error('Failed to save WFL state to server:', e);
-      }
+    try {
+      const usersStr = localStorage.getItem('wfl_users') || '{}';
+      const users = JSON.parse(usersStr);
+      users[currentUser] = {
+        username: currentUser,
+        passwordHash: users[currentUser]?.passwordHash || '',
+        wrestlers,
+        stable,
+        leaderboard,
+        news,
+        currentWeek,
+        careerSim,
+        lastSimulatedMatch
+      };
+      localStorage.setItem('wfl_users', JSON.stringify(users));
+    } catch (e) {
+      console.error('Failed to save WFL save data:', e);
     }
-
-    // Call immediately since changes are driven by explicit user clicks
-    saveStateToServer();
-
-    return () => {
-      isMounted = false;
-    };
   }, [wrestlers, stable, leaderboard, news, currentWeek, careerSim, lastSimulatedMatch, currentUser]);
-
-  // Synchronize dynamic global standings from server
-  useEffect(() => {
-    if (!isLoggedIn) return;
-
-    async function fetchLeaderboard() {
-      try {
-        const response = await fetch('/api/leaderboard');
-        const result = await response.json();
-        if (result.success && result.leaderboard) {
-          // Identify if entry is current user's stable
-          const mappedLeaderboard = result.leaderboard.map((lb: any) => ({
-            ...lb,
-            isUser: lb.managerName.toLowerCase() === currentUser?.toLowerCase() || lb.stableName.toLowerCase() === stable.name.toLowerCase()
-          }));
-          setLeaderboard(mappedLeaderboard);
-        }
-      } catch (e) {
-        console.error('Failed to fetch server-side leaderboard:', e);
-      }
-    }
-
-    fetchLeaderboard();
-  }, [currentTab, currentWeek, isLoggedIn, currentUser, stable.name]);
 
   const clearNotification = useCallback(() => setNotification(null), []);
 
@@ -739,23 +692,18 @@ export function useLeagueStore(): LeagueStore {
   }, [currentUser]);
 
   // Auth Operations
-  const login = useCallback(async (username: string, passwordHash: string): Promise<{ success: boolean; error?: string }> => {
+  const login = useCallback((username: string, passwordHash: string): { success: boolean; error?: string } => {
     const trimmedUser = username.trim().toLowerCase();
     if (!trimmedUser || !passwordHash.trim()) {
       return { success: false, error: 'Username and password cannot be empty.' };
     }
     try {
-      const response = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: trimmedUser, passwordHash })
-      });
-      const result = await response.json();
-      if (!result.success || !result.profile) {
-        return { success: false, error: result.error || 'Invalid credentials.' };
+      const usersStr = localStorage.getItem('wfl_users') || '{}';
+      const users = JSON.parse(usersStr);
+      const user = users[trimmedUser];
+      if (!user || user.passwordHash !== passwordHash.trim()) {
+        return { success: false, error: 'Invalid username or password.' };
       }
-      
-      const user = result.profile;
       
       // Load user profile
       setWrestlers(user.wrestlers || INITIAL_WRESTLERS);
@@ -785,11 +733,11 @@ export function useLeagueStore(): LeagueStore {
       setNotification(`Welcome back, Manager ${username}!`);
       return { success: true };
     } catch (e) {
-      return { success: false, error: 'An error occurred during server authentication.' };
+      return { success: false, error: 'An error occurred during login.' };
     }
   }, []);
 
-  const register = useCallback(async (username: string, passwordHash: string, stableName: string): Promise<{ success: boolean; error?: string }> => {
+  const register = useCallback((username: string, passwordHash: string, stableName: string): { success: boolean; error?: string } => {
     const trimmedUser = username.trim().toLowerCase();
     if (!trimmedUser || !passwordHash.trim() || !stableName.trim()) {
       return { success: false, error: 'All fields are required.' };
@@ -801,26 +749,65 @@ export function useLeagueStore(): LeagueStore {
       return { success: false, error: 'Stable name must be at least 3 characters.' };
     }
     try {
-      const response = await fetch('/api/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: trimmedUser, passwordHash, stableName: stableName.trim() })
-      });
-      const result = await response.json();
-      if (!result.success || !result.profile) {
-        return { success: false, error: result.error || 'Registration failed.' };
+      const usersStr = localStorage.getItem('wfl_users') || '{}';
+      const users = JSON.parse(usersStr);
+      if (users[trimmedUser]) {
+        return { success: false, error: 'Username is already taken.' };
       }
 
-      const user = result.profile;
+      // Prepare custom default user stable
+      const userStable: UserStable = {
+        name: stableName.trim(),
+        managerName: username.trim(),
+        wrestlerIds: ['cody_rhodes', 'seth_rollins', 'la_knight', 'bron_breakker', 'chad_gable', 'tiffany_stratton', 'ricochet', 'giulia', 'johnny_gargano', 'r_truth'],
+        captainId: 'cody_rhodes',
+        budget: 1350000,
+        totalPoints: 11250,
+        wildcardAvailable: true,
+        wildcardActive: false,
+        freeTransfers: 2,
+      };
 
+      // Prepare user record
+      users[trimmedUser] = {
+        username: trimmedUser,
+        passwordHash: passwordHash.trim(),
+        wrestlers: INITIAL_WRESTLERS,
+        stable: userStable,
+        leaderboard: INITIAL_LEADERBOARD,
+        news: INITIAL_NEWS,
+        currentWeek: 14,
+        careerSim: {
+          inProgress: false,
+          completed: false,
+          currentWeek: 14,
+          wrestlerId: 'cody_rhodes',
+          wins: 10,
+          losses: 2,
+          titlesHeld: ['Undisputed WWE Champion'],
+          rivalName: 'Seth Rollins',
+          injuryWeeks: 0,
+          logs: [
+            { week: 13, title: 'Title Defense', description: 'Retained title in a brutal Ladder match vs AJ Styles.', outcomeType: 'title', ratingChange: 1 },
+            { week: 12, title: 'Main Event Victory', description: 'Pinned Kevin Owens after two Cross Rhodes.', outcomeType: 'win' },
+            { week: 11, title: 'Backstage Ambush', description: 'Attacked by Solo Sikoa. Minor ribs bruising.', outcomeType: 'rivalry' },
+          ],
+          autoPlay: false,
+          speedMs: 250,
+        },
+        lastSimulatedMatch: null
+      };
+
+      localStorage.setItem('wfl_users', JSON.stringify(users));
+      
       // Load user state
-      setWrestlers(user.wrestlers || INITIAL_WRESTLERS);
-      setStable(user.stable || DEFAULT_USER_STABLE);
-      setLeaderboard(user.leaderboard || INITIAL_LEADERBOARD);
-      setNews(user.news || INITIAL_NEWS);
-      setCurrentWeek(user.currentWeek !== undefined ? user.currentWeek : 14);
-      setLastSimulatedMatch(user.lastSimulatedMatch || null);
-      setCareerSim(user.careerSim || {
+      setWrestlers(INITIAL_WRESTLERS);
+      setStable(userStable);
+      setLeaderboard(INITIAL_LEADERBOARD);
+      setNews(INITIAL_NEWS);
+      setCurrentWeek(14);
+      setLastSimulatedMatch(null);
+      setCareerSim({
         inProgress: false,
         completed: false,
         currentWeek: 14,
@@ -830,7 +817,11 @@ export function useLeagueStore(): LeagueStore {
         titlesHeld: ['Undisputed WWE Champion'],
         rivalName: 'Seth Rollins',
         injuryWeeks: 0,
-        logs: [],
+        logs: [
+          { week: 13, title: 'Title Defense', description: 'Retained title in a brutal Ladder match vs AJ Styles.', outcomeType: 'title', ratingChange: 1 },
+          { week: 12, title: 'Main Event Victory', description: 'Pinned Kevin Owens after two Cross Rhodes.', outcomeType: 'win' },
+          { week: 11, title: 'Backstage Ambush', description: 'Attacked by Solo Sikoa. Minor ribs bruising.', outcomeType: 'rivalry' },
+        ],
         autoPlay: false,
         speedMs: 250,
       });
@@ -841,7 +832,7 @@ export function useLeagueStore(): LeagueStore {
       setNotification(`Welcome, Manager ${username}! Initialized your fantasy stable.`);
       return { success: true };
     } catch (e) {
-      return { success: false, error: 'Registration failed due to server error.' };
+      return { success: false, error: 'Registration failed.' };
     }
   }, []);
 
