@@ -1,0 +1,6 @@
+{
+  "name": "Wrestling Fantasy League",
+  "description": "A dark, immersive fantasy wrestling management league with budget-based stable building, dynamic match simulation, transfer market, and 52-week career simulation mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
